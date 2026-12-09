@@ -59,6 +59,7 @@ CARD_PIXMAP_ROLE = Qt.ItemDataRole.UserRole + 1
 # 否则可点击区域会和视觉上的卡片错位。
 CARD_W, CARD_H = 200, 125
 CARD_CELL_W, CARD_CELL_H = 224, 188
+CARD_RADIUS = 12        # 卡片圆角（按 200x125 槽位计）
 
 # 主操作按钮（导出）比次要按钮更实：同一套深灰里靠明度和字重分级
 PRIMARY_BTN_QSS = """
@@ -684,7 +685,9 @@ def make_new_card_icon(w: int = 400, h: int = 250) -> QPixmap:
     painter.setRenderHint(QPainter.RenderHint.Antialiasing)
     painter.setPen(Qt.PenStyle.NoPen)
     painter.setBrush(QColor(21, 21, 21))
-    r = h * 0.12
+    # 圆角比例与 delegate 的 CARD_RADIUS 对应：源图 400 宽 → 200 槽位是 0.5 倍，
+    # 所以这里用 CARD_RADIUS*2，缩放后正好与历史卡片一致。
+    r = CARD_RADIUS * 2
     painter.drawRoundedRect(0, 0, w, h, r, r)
     pen = QPen(QColor(255, 255, 255), h * 0.055, Qt.PenStyle.SolidLine,
                Qt.PenCapStyle.RoundCap)
@@ -738,14 +741,28 @@ class CardDelegate(QStyledItemDelegate):
         # 图标卡片：自己画，绕开系统的选中背景块。
         # 用 drawPixmap(QRect, QPixmap) 铺满槽位——icon.paint() 走 Qt 的等比
         # 缩放 + 居中，源图比例与槽位稍有偏差就会在两侧留出空隙（实测 37px）。
+        # 统一按圆角裁剪 + 1px 细描边：历史缩略图是方角的照片，不裁圆角
+        # 就会和旁边圆角的「新建拼图」卡片形状不一致。
         src = index.data(CARD_PIXMAP_ROLE)
         if isinstance(src, QPixmap) and not src.isNull():
+            painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, True)
+            clip = QPainterPath()
+            clip.addRoundedRect(QRectF(card), CARD_RADIUS, CARD_RADIUS)
+            painter.save()
+            painter.setClipPath(clip)
             painter.drawPixmap(card, src)
+            painter.restore()
+            # 细描边：深色卡片在深色背景上才有明确边界
+            painter.setPen(QPen(QColor(255, 255, 255, 26), 1.0))
+            painter.setBrush(QBrush(Qt.BrushStyle.NoBrush))
+            painter.drawRoundedRect(QRectF(card).adjusted(0.5, 0.5, -0.5, -0.5),
+                                    CARD_RADIUS, CARD_RADIUS)
         # 悬停/选中：只在卡片外缘描一圈细线，不填充、不压住卡片
         if selected or hovered:
             painter.setPen(QPen(QColor(255, 255, 255, 70 if selected else 44), 1.0))
             painter.setBrush(QBrush(Qt.BrushStyle.NoBrush))
-            painter.drawRoundedRect(card.adjusted(-1, -1, 1, 1), 13, 13)
+            painter.drawRoundedRect(QRectF(card).adjusted(0.5, 0.5, -0.5, -0.5),
+                                    CARD_RADIUS, CARD_RADIUS)
         # 文字：画在图标下方的独立区域，绝不与卡片重叠
         text = index.data(Qt.ItemDataRole.DisplayRole)
         if text:
