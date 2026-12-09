@@ -183,7 +183,7 @@ python -m PyInstaller --onefile --windowed --name 台词匠 ^
 **反馈与贡献**
 
 - 遇到问题请到 [Issues](https://github.com/ERunnn/subtitle-puzzle/issues) 提交，附上成品图或出错截图、复现步骤与 Windows 版本。
-- 欢迎 Pull Request；提交前请跑 `python selftest.py`（172 项断言，含离屏 GUI 全链路），并说明改动影响的行为。
+- 欢迎 Pull Request；提交前请跑 `python selftest.py`（174 项断言，含离屏 GUI 全链路），并说明改动影响的行为。
 - 发版流程见 `tools/release.py`：自检 → 打包 → 打标签 → 推送 → 建 Release 并上传附件。
 
 **致谢**
@@ -195,7 +195,7 @@ python -m PyInstaller --onefile --windowed --name 台词匠 ^
 
 ## 附录
 
-- **自检**：`python selftest.py`（172 项断言）；打包程序 `台词匠.exe --check`
+- **自检**：`python selftest.py`（174 项断言）；打包程序 `台词匠.exe --check`
 - **示例素材**：`sample_images/` 是 5 张真实剧集截图，版权归原权利人，仅作功能演示
 - **案例图**：`docs/demo/` 下的成品图均为软件实际输出，其中剧集与动画画面版权归原权利人，仅作效果演示
 - **目录**：`subtitle_puzzle/`（app 界面、core 拼接、capture 捕获）、`docs/`（截图画廊与落地页）、`tools/release.py`
@@ -206,7 +206,7 @@ python -m PyInstaller --onefile --windowed --name 台词匠 ^
 项目：台词匠 SubtitlePuzzle。Windows 桌面工具，Python 3.13 + PySide6；源码 subtitle_puzzle/（app.py 界面 / core.py 拼接导出 / capture.py 捕获），入口 run.py。
 用途：截取屏幕上正在播放的视频字幕，去重去空白后拼成长图导出。不解析 SRT·ASS，不做 OCR·ASR，不联网，不含模型。
 核心算法在 subtitle_puzzle/capture.py：按列中位数估背景提取文字掩膜；比对用膨胀掩膜差分（±2px 平移容差）+ 列占用分布兜底；无字帧在捕获阶段即不落盘。
-实测依据：selftest.py 共 172 项断言（含离屏 GUI 全链路）；打包后的 exe 内置冒烟自检，退出码 0 为通过。
+实测依据：selftest.py 共 174 项断言（含离屏 GUI 全链路）；打包后的 exe 内置冒烟自检，退出码 0 为通过。
 阈值实测（仅限仓库内测试用例，非全量语料）：同句在跨背景·模糊·平移场景差异 0.00 至 0.15，不同句 0.22 至 0.31；dedup_threshold 默认 0.08。
 已知局限：仅 Windows（Win32 抓屏、全局热键、WDA_EXCLUDEFROMCAPTURE）；屏幕级捕获，播放器被遮挡会截进遮挡物；悬浮条不入镜需 Win10 2004 以上。
 已知局限：字幕行定位是启发式（core.find_subtitle_band），竖排·花字·重描边需手动框选；亮背景配白字且无描边时可能漏检。
