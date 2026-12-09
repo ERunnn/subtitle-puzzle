@@ -682,6 +682,43 @@ def make_new_card_icon(size: int = 256) -> QIcon:
     return QIcon(pix)
 
 
+class CardDelegate(QStyledItemDelegate):
+    """卡片墙自绘：悬停/选中只在图标卡片上描一圈柔和高亮，不铺满整格。
+
+    QSS 的 `QListWidget::item:hover` 会把整个 gridSize（含下方文字区）画成
+    一块灰矩形，看起来像卡片下挂了个怪异的色块。这里自绘：
+      * 高亮严格贴合图标矩形（irc），文字区保持干净；
+      * 用细描边而非整块填充，延续暗色主题的克制观感；
+      * 屏蔽系统 selected/mouseover 原生绘制，避免叠出青色浮块。
+    """
+
+    def __init__(self, icon_size: QSize, parent=None):
+        super().__init__(parent)
+        self._icon_size = icon_size
+
+    def paint(self, painter, option, index):
+        opt = QStyleOptionViewItem(option)
+        self.initStyleOption(opt, index)
+        selected = bool(opt.state & QStyle.StateFlag.State_Selected)
+        hovered = bool(opt.state & QStyle.StateFlag.State_MouseOver)
+        painter.save()
+        # 图标矩形：在单元格内水平居中、顶部对齐（文字走 AlignBottom）
+        cell = opt.rect
+        iw, ih = self._icon_size.width(), self._icon_size.height()
+        ix = cell.x() + (cell.width() - iw) // 2
+        card = QRect(ix, cell.y(), iw, ih).adjusted(0, 0, -1, -1)
+        if selected or hovered:
+            painter.setPen(QPen(QColor(255, 255, 255, 74 if selected else 46), 1.5))
+            painter.setBrush(QBrush(Qt.BrushStyle.NoBrush))
+            painter.drawRoundedRect(card, 12, 12)
+        painter.restore()
+        opt.state &= ~(QStyle.StateFlag.State_Selected
+                       | QStyle.StateFlag.State_MouseOver
+                       | QStyle.StateFlag.State_HasFocus)
+        opt.backgroundBrush = QBrush(Qt.BrushStyle.NoBrush)
+        super().paint(painter, opt, index)
+
+
 class HistoryPanel(QWidget):
     """达芬奇式首页卡片墙：第一格「新建拼图」，其余是历史拼图卡片。
 
@@ -707,9 +744,10 @@ class HistoryPanel(QWidget):
         self.list.setUniformItemSizes(True)
         self.list.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.list.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
-        self.list.setStyleSheet(
-            "QListWidget::item:hover { background: rgba(140,140,140,0.16);"
-            " border-radius: 10px; }")
+        self.list.setMouseTracking(True)          # 悬停描边需要
+        self.list.setItemDelegate(CardDelegate(QSize(200, 125), self.list))
+        # 卡片不贴顶：左右与顶部留出呼吸空间（viewport margin 不影响滚动条）
+        self.list.setViewportMargins(12, 16, 12, 0)
         self.list.itemClicked.connect(self._on_click)
         self.list.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.list.customContextMenuRequested.connect(self._on_context)
@@ -1985,12 +2023,13 @@ class MainWindow(QMainWindow):
         self.chk_dedup.setChecked(True)
         self.chk_dedup.setToolTip("关闭后全部截取的帧都会按顺序导入，由你手动挑选")
         f4.addRow("", self.chk_dedup)
-        self.sp_dedup = self._spin(5, 60)
+        self.sp_dedup = self._spin(5, 35)
         self.sp_dedup.setValue(20)
         self.sp_dedup.setSuffix(" %")
         self.sp_dedup.setToolTip("去重开启时生效：字幕行差异 ≤ 此值视为同一句，\n"
                                  "每句只保留最清晰的一帧。调小 = 剔得更狠\n"
-                                 "默认 20%；字幕压在动态画面上时不要低于 15%")
+                                 "默认 20%；实测同句差异≤15%、异句≥43%，\n"
+                                 "低于 10% 会一张不合并，高于 35% 会整段只剩一张")
         f4.addRow("去重阈值", self.sp_dedup)
         self.chk_dedup.toggled.connect(self.sp_dedup.setEnabled)
         self.sp_dedup.setEnabled(self.chk_dedup.isChecked())
@@ -3334,9 +3373,12 @@ class MainWindow(QMainWindow):
             if val is not None:
                 try:
                     n = int(val)
-                    # 旧默认 8% 是给"整片背景掩膜"用的；改用紧字幕行掩膜后
-                    # 8% 会把同一句的不同帧判成多句（去重失效）。老配置自动上调。
-                    if key == "cap_dedup_thr" and n < 15:
+                    # 去重阈值必须落在有效区间，否则去重结果会极端：
+                    #   * 过低（旧默认 8%）→ 同一句的不同帧判成多句，一张都不合并；
+                    #   * 过高（如误设 60%）→ 不同句全被合并，整段只剩一张。
+                    # 实测紧字幕行掩膜下：同句差异 ≤0.15、异句最小 0.43，
+                    # 故 10%~35% 是安全区，越界一律回到 20% 默认值。
+                    if key == "cap_dedup_thr" and not (10 <= n <= 35):
                         n = 20
                     spin.setValue(n)
                 except (TypeError, ValueError):
