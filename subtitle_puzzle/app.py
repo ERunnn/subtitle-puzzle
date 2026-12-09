@@ -54,6 +54,12 @@ PREVIEW_PAD = 14        # 预览区四周留白：长图不贴边，能看出成
 # 等比缩放逻辑在槽位两侧留出空隙。
 CARD_PIXMAP_ROLE = Qt.ItemDataRole.UserRole + 1
 
+# 卡片墙单元格尺寸：宽 200 的图 + 左右各 12 的间隙，高 125 的图 + 文字区。
+# delegate 的 sizeHint 与 list 的 gridSize 必须一致（都用这两个常量），
+# 否则可点击区域会和视觉上的卡片错位。
+CARD_W, CARD_H = 200, 125
+CARD_CELL_W, CARD_CELL_H = 224, 188
+
 # 主操作按钮（导出）比次要按钮更实：同一套深灰里靠明度和字重分级
 PRIMARY_BTN_QSS = """
 QPushButton {
@@ -708,6 +714,14 @@ class CardDelegate(QStyledItemDelegate):
         super().__init__(parent)
         self._icon_size = icon_size
 
+    def sizeHint(self, option, index):
+        """命中区必须覆盖整格（图标卡片 + 文字），否则只有文字条能点。
+
+        item 不再挂 QIcon，基类会退化成按纯文字算 sizeHint（实测 125×30），
+        卡片那 200×125 的大块区域就点不中——看起来像"卡片点不进去"。
+        """
+        return QSize(self._icon_size.width(), CARD_CELL_H)
+
     def paint(self, painter, option, index):
         # 完全自绘，不调用 super().paint()：IconMode 下系统会额外画一个矩形
         # item 背景压在图标卡片上（截图中那个"方块"），清 state flag 也去不掉。
@@ -769,14 +783,14 @@ class HistoryPanel(QWidget):
         self.list.setFlow(QListWidget.Flow.LeftToRight)
         self.list.setWrapping(True)
         self.list.setResizeMode(QListWidget.ResizeMode.Adjust)
-        self.list.setIconSize(QSize(200, 125))
-        self.list.setGridSize(QSize(224, 188))
+        self.list.setIconSize(QSize(CARD_W, CARD_H))
+        self.list.setGridSize(QSize(CARD_CELL_W, CARD_CELL_H))
         self.list.setSpacing(12)
         self.list.setUniformItemSizes(True)
         self.list.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.list.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
         self.list.setMouseTracking(True)          # 悬停描边需要
-        self.list.setItemDelegate(CardDelegate(QSize(200, 125), self.list))
+        self.list.setItemDelegate(CardDelegate(QSize(CARD_W, CARD_H), self.list))
         self.list.itemClicked.connect(self._on_click)
         self.list.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.list.customContextMenuRequested.connect(self._on_context)
