@@ -49,6 +49,11 @@ APP_TITLE = APP_NAME
 
 PREVIEW_PAD = 14        # 预览区四周留白：长图不贴边，能看出成品边界
 
+# 卡片墙上存放卡片原图（QPixmap）的自定义 role。
+# 走这个 role 而不是 DecorationRole 的 QIcon，是为了避免 QIcon 的
+# 等比缩放逻辑在槽位两侧留出空隙。
+CARD_PIXMAP_ROLE = Qt.ItemDataRole.UserRole + 1
+
 # 主操作按钮（导出）比次要按钮更实：同一套深灰里靠明度和字重分级
 PRIMARY_BTN_QSS = """
 QPushButton {
@@ -661,35 +666,42 @@ def card_thumb(image: Image.Image, w: int = 200, h: int = 125) -> Image.Image:
     return img.crop((left, top, left + w, top + h))
 
 
-def make_new_card_icon(size: int = 256) -> QIcon:
-    """「新建拼图」卡片图标：深色圆角底 + 白色粗加号。"""
-    pix = QPixmap(size, size)
+def make_new_card_icon(w: int = 400, h: int = 250) -> QPixmap:
+    """「新建拼图」卡片图：深色圆角底 + 白色粗加号。
+
+    宽高必须与卡片槽位同比例（8:5）。此前用 256×256 正方形，
+    缩放后居中会在左右各空出 37px，与旁边铺满的历史卡片形状对不齐。
+    """
+    pix = QPixmap(w, h)
     pix.fill(Qt.GlobalColor.transparent)
     painter = QPainter(pix)
     painter.setRenderHint(QPainter.RenderHint.Antialiasing)
     painter.setPen(Qt.PenStyle.NoPen)
     painter.setBrush(QColor(21, 21, 21))
-    r = size * 0.12
-    painter.drawRoundedRect(0, 0, size, size, r, r)
-    pen = QPen(QColor(255, 255, 255), size * 0.07, Qt.PenStyle.SolidLine,
+    r = h * 0.12
+    painter.drawRoundedRect(0, 0, w, h, r, r)
+    pen = QPen(QColor(255, 255, 255), h * 0.055, Qt.PenStyle.SolidLine,
                Qt.PenCapStyle.RoundCap)
     painter.setPen(pen)
-    c = size / 2
-    arm = size * 0.26
-    painter.drawLine(QPoint(round(c - arm), round(c)), QPoint(round(c + arm), round(c)))
-    painter.drawLine(QPoint(round(c), round(c - arm)), QPoint(round(c), round(c + arm)))
+    cx, cy = w / 2, h / 2
+    arm = min(w, h) * 0.20
+    painter.drawLine(QPoint(round(cx - arm), round(cy)), QPoint(round(cx + arm), round(cy)))
+    painter.drawLine(QPoint(round(cx), round(cy - arm)), QPoint(round(cx), round(cy + arm)))
     painter.end()
-    return QIcon(pix)
+    return pix
 
 
 class CardDelegate(QStyledItemDelegate):
     """卡片墙自绘：悬停/选中只在图标卡片上描一圈柔和高亮，不铺满整格。
 
     QSS 的 `QListWidget::item:hover` 会把整个 gridSize（含下方文字区）画成
-    一块灰矩形，看起来像卡片下挂了个怪异的色块。这里自绘：
-      * 高亮严格贴合图标矩形（irc），文字区保持干净；
-      * 用细描边而非整块填充，延续暗色主题的克制观感；
-      * 屏蔽系统 selected/mouseover 原生绘制，避免叠出青色浮块。
+    一块灰矩形，看起来像卡片下挂了个怪异的色块。这里完全自绘：
+      * 不调用 super().paint()：IconMode 下系统会额外画一个矩形 item
+        背景压在图标卡片上（截图中那个"方块"），清 state flag 也去不掉；
+      * 卡片图从 CARD_PIXMAP_ROLE 取原图，用 drawPixmap 铺满槽位，
+        不走 QIcon 的等比缩放（否则两侧会留空隙）；
+      * 高亮严格贴合图标矩形，文字区保持干净；
+      * 用细描边而非整块填充，延续暗色主题的克制观感。
     """
 
     def __init__(self, icon_size: QSize, parent=None):
@@ -709,10 +721,12 @@ class CardDelegate(QStyledItemDelegate):
         card = QRect(ix, cell.y(), iw, ih).adjusted(0, 0, -1, -1)
 
         painter.save()
-        # 图标卡片：自己画，绕开系统的选中背景块
-        icon = index.data(Qt.ItemDataRole.DecorationRole)
-        if isinstance(icon, QIcon) and not icon.isNull():
-            icon.paint(painter, card, Qt.AlignmentFlag.AlignCenter)
+        # 图标卡片：自己画，绕开系统的选中背景块。
+        # 用 drawPixmap(QRect, QPixmap) 铺满槽位——icon.paint() 走 Qt 的等比
+        # 缩放 + 居中，源图比例与槽位稍有偏差就会在两侧留出空隙（实测 37px）。
+        src = index.data(CARD_PIXMAP_ROLE)
+        if isinstance(src, QPixmap) and not src.isNull():
+            painter.drawPixmap(card, src)
         # 悬停/选中：只在卡片外缘描一圈细线，不填充、不压住卡片
         if selected or hovered:
             painter.setPen(QPen(QColor(255, 255, 255, 70 if selected else 44), 1.0))
@@ -739,9 +753,16 @@ class HistoryPanel(QWidget):
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        self._icon_cache: dict[str, QIcon] = {}
+        self._icon_cache: dict[str, QPixmap] = {}
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
+        # 卡片墙的呼吸空间放在外层容器上，不动 QListWidget 的 viewport margin：
+        # viewport margin 只挪动视口、不挪动网格原点，IconMode 下第一排
+        # 仍会顶到视口上沿（实测图标顶边 y=17 = 视口顶边，零余量）。
+        holder = QWidget()
+        hl = QVBoxLayout(holder)
+        hl.setContentsMargins(20, 18, 20, 8)
+        hl.setSpacing(0)
         self.list = QListWidget()
         self.list.setViewMode(QListWidget.ViewMode.IconMode)
         # 行优先网格：LeftToRight + wrapping（TopToBottom 是列优先，会竖着排一列）
@@ -756,29 +777,30 @@ class HistoryPanel(QWidget):
         self.list.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
         self.list.setMouseTracking(True)          # 悬停描边需要
         self.list.setItemDelegate(CardDelegate(QSize(200, 125), self.list))
-        # 卡片不贴顶：左右与顶部留出呼吸空间（viewport margin 不影响滚动条）
-        self.list.setViewportMargins(12, 16, 12, 0)
         self.list.itemClicked.connect(self._on_click)
         self.list.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.list.customContextMenuRequested.connect(self._on_context)
-        lay.addWidget(self.list)
+        hl.addWidget(self.list)
+        lay.addWidget(holder)
 
     def set_records(self, records: list[dict]):
         self.list.clear()
-        new_item = QListWidgetItem(make_new_card_icon(), "新建拼图")
+        new_item = QListWidgetItem("新建拼图")
         new_item.setTextAlignment(Qt.AlignmentFlag.AlignHCenter |
                                   Qt.AlignmentFlag.AlignBottom)
         new_item.setData(Qt.ItemDataRole.UserRole, {"__new__": True})
+        new_item.setData(CARD_PIXMAP_ROLE, make_new_card_icon())
         self.list.addItem(new_item)
         for rec in records:
             name = Path(str(rec.get("output", ""))).stem or "未命名"
             stamp = str(rec.get("time", ""))
             text = f"{short(name, 14)}\n{stamp}"
-            item = QListWidgetItem(self._thumb_icon(rec), text)
+            item = QListWidgetItem(text)
             item.setTextAlignment(Qt.AlignmentFlag.AlignHCenter |
                                   Qt.AlignmentFlag.AlignBottom)
             item.setToolTip(str(rec.get("output", "")))
             item.setData(Qt.ItemDataRole.UserRole, rec)
+            item.setData(CARD_PIXMAP_ROLE, self._thumb_pixmap(rec))
             self.list.addItem(item)
 
     def _on_click(self, item):
@@ -798,20 +820,25 @@ class HistoryPanel(QWidget):
         if rec and not rec.get("__new__"):
             self._open_folder(rec)
 
-    def _thumb_icon(self, rec: dict) -> QIcon:
+    def _thumb_pixmap(self, rec: dict) -> QPixmap:
+        """历史卡片缩略图：按槽位比例裁好并缓存。
+
+        card_thumb 是「等比放大到覆盖后居中裁剪」，输出比例恒为 8:5，
+        与卡片槽位一致，铺满时不会留缝。
+        """
         thumb = str(rec.get("thumb", ""))
         if not thumb:
-            return QIcon()
+            return QPixmap()
         if thumb in self._icon_cache:
             return self._icon_cache[thumb]
-        icon = QIcon()
+        pix = QPixmap()
         try:
             with Image.open(thumb) as im:
-                icon = QIcon(pil_to_qpixmap(card_thumb(im.convert("RGB"), 200, 125)))
+                pix = pil_to_qpixmap(card_thumb(im.convert("RGB"), 400, 250))
         except Exception:
-            icon = QIcon()
-        self._icon_cache[thumb] = icon
-        return icon
+            pix = QPixmap()
+        self._icon_cache[thumb] = pix
+        return pix
 
     def _open_folder(self, rec: dict):
         out = str(rec.get("output", ""))
