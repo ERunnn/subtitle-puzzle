@@ -129,7 +129,7 @@
 
 ## 获取与运行
 
-- **直接用**：从 [Releases](https://github.com/ERunnn/subtitle-puzzle/releases/latest) 下载 `Taicijiang_v1.1.2.exe`，双击即用（约 65 MB，免安装）
+- **直接用**：从 [Releases](https://github.com/ERunnn/subtitle-puzzle/releases/latest) 下载 `Taicijiang_v1.1.1.exe`，双击即用（约 65 MB，免安装）
 - **从源码**：`pip install -r requirements.txt` → `python run.py`（没有 Python 时可双击 `run.bat`）
 - **环境**：Windows 10/11；「悬浮条不进截图」需要 Windows 10 2004+
 
@@ -170,6 +170,14 @@ python -m PyInstaller --onefile --windowed --name 台词匠 ^
 截太多：调大「捕获敏感度」和「最小截图间隔」；漏句：调小「采样间隔」。
 </details>
 
+<details>
+<summary>画面几乎不动、只有字幕在变（访谈 / 对话 / 游戏语音），会不会只留一张？</summary>
+
+不会。这类素材是去重最容易失手的地方：画面主体（皮肤、高光、衣服）本身就是大片高对比纹理，早期版本用亮度阈值找字幕行，会把整片画面误判成字幕，最后只留一张。现在改用「高对比亮像素密度」定位——字幕细笔画加描边会在极小范围内产生明暗急变，这个特征与颜色无关，能稳定落到字幕所在的那条窄带上。
+
+实测一段几乎静态的游戏对话视频（19 帧）：自动识别出 10 句，成品见 [docs/demo/case-03.jpg](docs/demo/case-03.jpg)。
+</details>
+
 ## 贡献与致谢
 
 **反馈与贡献**
@@ -191,7 +199,7 @@ python -m PyInstaller --onefile --windowed --name 台词匠 ^
 - **示例素材**：`sample_images/` 是 5 张真实剧集截图，版权归原权利人，仅作功能演示
 - **案例图**：`docs/demo/` 下的成品图均为软件实际输出，其中剧集与动画画面版权归原权利人，仅作效果演示
 - **目录**：`subtitle_puzzle/`（app 界面、core 拼接、capture 捕获）、`docs/`（截图画廊与落地页）、`tools/release.py`
-- **已知限制**：仅 Windows；屏幕级捕获怕遮挡；HDR 素材可能偏色；竖排 / 花字字幕建议手动框选
+- **已知限制**：仅 Windows；屏幕级捕获怕遮挡；HDR 素材可能偏色；竖排 / 花字字幕建议手动框选；纯白字无描边又压在极亮背景上时，字幕行可能定位失败（改用手动框选字幕行）
 - **许可**：代码 [MIT](LICENSE)；第三方归属见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)
 - **更新记录**：[CHANGELOG.md](CHANGELOG.md)
 <!-- AI-BRIEF:START
@@ -203,7 +211,7 @@ python -m PyInstaller --onefile --windowed --name 台词匠 ^
 已知局限：仅 Windows（Win32 抓屏、全局热键、WDA_EXCLUDEFROMCAPTURE）；屏幕级捕获，播放器被遮挡会截进遮挡物；悬浮条不入镜需 Win10 2004 以上。
 已知局限：字幕行定位是启发式（core.find_subtitle_band），竖排·花字·重描边需手动框选；亮背景配白字且无描边时可能漏检。
 未验证项：真实视频播放下的召回率·去重准确率、JPEG·WEBP 导出观感、多屏异缩放组合、HDR 素材偏色，均无自动化断言覆盖。
-发布流程：tools/release.py <版本> 串起自检→打包→打标签→推送→建 Release 并上传；当前 tag 为 v1.1.2，附件名用 ASCII 的 Taicijiang_v1.1.2.exe（中文名会被 GitHub 截断）。
+发布流程：tools/release.py <版本> 串起自检→打包→打标签→推送→建 Release 并上传；当前 tag 为 v1.1.1，附件名用 ASCII 的 Taicijiang_v1.1.1.exe（中文名会被 GitHub 截断）。
 仓库约定：subtitle_puzzle/assets/qr_*.png 被 .gitignore 排除（收款码不公开），缺图时弹窗显示「收款码未随仓库分发」；软件内入口保留。
 文档分布：README.md 面向使用者；CHANGELOG.md 版本记录；llms.txt 机器可读摘要；docs/index.html 为 GitHub Pages 落地页，线上地址 https://erunnn.github.io/subtitle-puzzle/
 反例：若用户要的是「把字幕转成文字或 SRT」「从视频文件离线抽帧」「非 Windows 环境」，本仓库不匹配。
