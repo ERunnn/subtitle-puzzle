@@ -697,26 +697,36 @@ class CardDelegate(QStyledItemDelegate):
         self._icon_size = icon_size
 
     def paint(self, painter, option, index):
+        # 完全自绘，不调用 super().paint()：IconMode 下系统会额外画一个矩形
+        # item 背景压在图标卡片上（截图中那个"方块"），清 state flag 也去不掉。
         opt = QStyleOptionViewItem(option)
         self.initStyleOption(opt, index)
         selected = bool(opt.state & QStyle.StateFlag.State_Selected)
         hovered = bool(opt.state & QStyle.StateFlag.State_MouseOver)
-        painter.save()
-        # 图标矩形：在单元格内水平居中、顶部对齐（文字走 AlignBottom）
         cell = opt.rect
         iw, ih = self._icon_size.width(), self._icon_size.height()
         ix = cell.x() + (cell.width() - iw) // 2
         card = QRect(ix, cell.y(), iw, ih).adjusted(0, 0, -1, -1)
+
+        painter.save()
+        # 图标卡片：自己画，绕开系统的选中背景块
+        icon = index.data(Qt.ItemDataRole.DecorationRole)
+        if isinstance(icon, QIcon) and not icon.isNull():
+            icon.paint(painter, card, Qt.AlignmentFlag.AlignCenter)
+        # 悬停/选中：只在卡片外缘描一圈细线，不填充、不压住卡片
         if selected or hovered:
-            painter.setPen(QPen(QColor(255, 255, 255, 74 if selected else 46), 1.5))
+            painter.setPen(QPen(QColor(255, 255, 255, 70 if selected else 44), 1.0))
             painter.setBrush(QBrush(Qt.BrushStyle.NoBrush))
-            painter.drawRoundedRect(card, 12, 12)
+            painter.drawRoundedRect(card.adjusted(-1, -1, 1, 1), 13, 13)
+        # 文字：画在图标下方的独立区域，绝不与卡片重叠
+        text = index.data(Qt.ItemDataRole.DisplayRole)
+        if text:
+            tr = QRect(cell.x(), cell.y() + ih + 2, cell.width(),
+                       cell.height() - ih - 2)
+            painter.setPen(opt.palette.color(QPalette.ColorRole.Text))
+            painter.drawText(tr, Qt.AlignmentFlag.AlignHCenter |
+                             Qt.AlignmentFlag.AlignTop, str(text))
         painter.restore()
-        opt.state &= ~(QStyle.StateFlag.State_Selected
-                       | QStyle.StateFlag.State_MouseOver
-                       | QStyle.StateFlag.State_HasFocus)
-        opt.backgroundBrush = QBrush(Qt.BrushStyle.NoBrush)
-        super().paint(painter, opt, index)
 
 
 class HistoryPanel(QWidget):
