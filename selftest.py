@@ -700,7 +700,11 @@ def test_gui(paths: list[Path], out: Path):
           "第一格是「新建拼图」卡片")
     thumb = str(w.records[0].get("thumb", ""))
     check(bool(thumb) and Path(thumb).exists(), "导出后保存拼图缩略图")
-    check(not w.start_page.panel.list.item(1).icon().isNull(),
+    # 缩略图存在 CARD_PIXMAP_ROLE（自定义 role）而不是 QIcon：卡片墙用
+    # drawPixmap 铺满槽位，走 QIcon 会因等比缩放两侧留空隙。
+    from subtitle_puzzle.app import CARD_PIXMAP_ROLE
+    card_pix = w.start_page.panel.list.item(1).data(CARD_PIXMAP_ROLE)
+    check(card_pix is not None and not card_pix.isNull(),
           "历史卡片显示拼图缩略图")
 
     # 右键菜单能定位到导出目录（这里拦截系统调用，不真的打开文件夹）
