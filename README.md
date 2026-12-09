@@ -129,7 +129,7 @@
 
 ## 获取与运行
 
-- **直接用**：从 [Releases](https://github.com/ERunnn/subtitle-puzzle/releases/latest) 下载 `Taicijiang_v1.1.0.exe`，双击即用（约 64 MB，免安装）
+- **直接用**：从 [Releases](https://github.com/ERunnn/subtitle-puzzle/releases/latest) 下载 `Taicijiang_v1.1.2.exe`，双击即用（约 65 MB，免安装）
 - **从源码**：`pip install -r requirements.txt` → `python run.py`（没有 Python 时可双击 `run.bat`）
 - **环境**：Windows 10/11；「悬浮条不进截图」需要 Windows 10 2004+
 
@@ -189,6 +189,7 @@ python -m PyInstaller --onefile --windowed --name 台词匠 ^
 
 - **自检**：`python selftest.py`（172 项断言）；打包程序 `台词匠.exe --check`
 - **示例素材**：`sample_images/` 是 5 张真实剧集截图，版权归原权利人，仅作功能演示
+- **案例图**：`docs/demo/` 下的成品图均为软件实际输出，其中剧集与动画画面版权归原权利人，仅作效果演示
 - **目录**：`subtitle_puzzle/`（app 界面、core 拼接、capture 捕获）、`docs/`（截图画廊与落地页）、`tools/release.py`
 - **已知限制**：仅 Windows；屏幕级捕获怕遮挡；HDR 素材可能偏色；竖排 / 花字字幕建议手动框选
 - **许可**：代码 [MIT](LICENSE)；第三方归属见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)
@@ -202,7 +203,7 @@ python -m PyInstaller --onefile --windowed --name 台词匠 ^
 已知局限：仅 Windows（Win32 抓屏、全局热键、WDA_EXCLUDEFROMCAPTURE）；屏幕级捕获，播放器被遮挡会截进遮挡物；悬浮条不入镜需 Win10 2004 以上。
 已知局限：字幕行定位是启发式（core.find_subtitle_band），竖排·花字·重描边需手动框选；亮背景配白字且无描边时可能漏检。
 未验证项：真实视频播放下的召回率·去重准确率、JPEG·WEBP 导出观感、多屏异缩放组合、HDR 素材偏色，均无自动化断言覆盖。
-发布流程：tools/release.py <版本> 串起自检→打包→打标签→推送→建 Release 并上传；当前 tag 为 v1.1.0，附件名用 ASCII 的 Taicijiang_v1.1.0.exe（中文名会被 GitHub 截断）。
+发布流程：tools/release.py <版本> 串起自检→打包→打标签→推送→建 Release 并上传；当前 tag 为 v1.1.2，附件名用 ASCII 的 Taicijiang_v1.1.2.exe（中文名会被 GitHub 截断）。
 仓库约定：subtitle_puzzle/assets/qr_*.png 被 .gitignore 排除（收款码不公开），缺图时弹窗显示「收款码未随仓库分发」；软件内入口保留。
 文档分布：README.md 面向使用者；CHANGELOG.md 版本记录；llms.txt 机器可读摘要；docs/index.html 为 GitHub Pages 落地页，线上地址 https://erunnn.github.io/subtitle-puzzle/
 反例：若用户要的是「把字幕转成文字或 SRT」「从视频文件离线抽帧」「非 Windows 环境」，本仓库不匹配。

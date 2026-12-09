@@ -69,6 +69,37 @@ def api(tok: str, url: str, method: str = "GET", data=None, binary=None):
         return e.code, {"raw": e.read().decode()[:400]}
 
 
+def changelog_section(ver: str) -> str:
+    """从 CHANGELOG.md 抽出该版本的段落，作为 Release 说明正文。
+
+    找不到就返回空串，调用方回退到「见 CHANGELOG」的简短说明。
+    """
+    path = ROOT / "CHANGELOG.md"
+    if not path.exists():
+        return ""
+    lines = path.read_text(encoding="utf-8").splitlines()
+    start = None
+    for i, line in enumerate(lines):
+        if line.strip().startswith(f"## v{ver}"):
+            start = i
+            break
+    if start is None:
+        return ""
+    body: list[str] = []
+    for line in lines[start + 1:]:
+        if line.strip().startswith("## "):
+            break
+        body.append(line)
+    text = "\n".join(body).strip()
+    # Release 正文不在仓库目录下，相对图片/文档路径会失效，换成仓库绝对链接
+    raw = f"https://raw.githubusercontent.com/{REPO}/main/"
+    blobs = f"https://github.com/{REPO}/blob/main/"
+    for sub in ("docs/demo/", "docs/screenshots/", "sample_images/"):
+        text = text.replace(f"]({sub}", f"]({raw}{sub}")
+    text = text.replace("](CHANGELOG.md)", f"]({blobs}CHANGELOG.md)")
+    return text
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("version", help="版本号，如 1.0.1（会自动加 v 前缀）")
@@ -131,10 +162,16 @@ def main() -> int:
 
     # 6) Release + 附件
     tok = token()
+    notes = changelog_section(ver)
+    if notes:
+        body = (f"{notes}\n\n---\n\n"
+                f"**Windows 单文件**：`{asset_name}`（免安装，双击即用）")
+    else:
+        body = (f"见 [CHANGELOG.md](../blob/main/CHANGELOG.md) 的 {tag} 段。\n\n"
+                f"Windows 单文件：`{asset_name}`（免安装，双击即用）。")
     st, rel = api(tok, f"https://api.github.com/repos/{REPO}/releases", "POST", {
         "tag_name": tag, "name": f"台词匠 {tag}",
-        "body": f"见 [CHANGELOG.md](../blob/main/CHANGELOG.md) 的 {tag} 段。\n\n"
-                f"Windows 单文件：`{asset_name}`（免安装，双击即用）。",
+        "body": body,
         "draft": False, "prerelease": False,
     })
     if st not in (200, 201):
