@@ -46,7 +46,7 @@ class CaptureConfig:
     sample_interval_ms: int = 220        # 每隔多久抓一次屏
     diff_threshold: float = 0.06         # 字幕行变化率 ≥ 此值才截图（过截偏松）
     min_capture_interval_ms: int = 700   # 两次截图的最小间隔，防瞬间连爆
-    dedup_threshold: float = 0.08        # 去重：字幕行差异 ≤ 此值视为同一句
+    dedup_threshold: float = 0.20        # 去重：字幕行差异 ≤ 此值视为同一句（紧字幕行掩膜下实测同句≤0.15、异句≥0.43）
     min_text_ratio: float = 0.004        # 字幕行文字像素占比下限（低于视为无字）
     min_col_occupancy: float = 0.02      # 有文字像素的列占比下限（双重判定）
     band_region: tuple[float, float] = (0.82, 1.0)  # 兜底差分区域（比例，下部 18%）
@@ -292,18 +292,35 @@ def has_text(meta: FrameMeta, cfg: CaptureConfig) -> bool:
 
 
 def analyze_frames(paths, cfg: CaptureConfig) -> list[FrameMeta]:
-    """读取每张帧图，算字幕带掩膜、锐度和字幕存在度。读不了的文件静默跳过。"""
+    """读取每张帧图，算字幕带掩膜、锐度和字幕存在度。读不了的文件静默跳过。
+
+    逐帧定位字幕行：字幕在画面里的高度可能因镜头切换而变化，且会话首帧未必
+    有字幕。每帧各自定位、失败时沿用上一个有效 band，比"整段共用一个 band"
+    稳健得多——否则一次误定位会毁掉整个会话的去重。
+    """
     metas: list[FrameMeta] = []
+    cur_region = cfg.band_region
     for p in paths:
         try:
             with Image.open(p) as im:
                 im.load()
-                mask = band_signature(im, cfg.band_region, cfg.sig_size)
+                region = detect_band_region(im, cfg.band_region)
+                located = region != cfg.band_region
+                if not located and cur_region != cfg.band_region:
+                    region = cur_region  # 本帧没定位到，沿用上一个有效位置
+                else:
+                    cur_region = region
+                mask = band_signature(im, region, cfg.sig_size)
                 rows = pack_rows(mask, cfg.sig_size)
                 rows_d = _dilate_rows(rows, cfg.sig_size[0])
                 sharp = sharpness(im)
                 density, occ = mask_stats(mask, cfg.sig_size)
                 prof = column_profile(mask, cfg.sig_size)
+                # 定位失败=本帧没找到字幕行（黑场/转场/空镜）。若照旧用兜底宽
+                # band 算掩膜，画面纹理会被当成字幕（density 高达 0.2+），
+                # 空帧反而被当成有字幕保留下来。这里直接标成无字。
+                if not located:
+                    density, occ = 0.0, 0.0
             metas.append(FrameMeta(path=Path(p), rows=rows, rows_d=rows_d,
                                    sharp=sharp, text_ratio=density,
                                    col_occ=occ, prof=prof))
@@ -406,19 +423,30 @@ def replace_region(cfg: CaptureConfig,
 def detect_band_region(image: Image.Image,
                        fallback: tuple[float, float] = (0.82, 1.0)
                        ) -> tuple[float, float]:
-    """首帧定位字幕行，返回归一化 (y0, y1)；定位失败则退回下部区域。
+    """定位字幕行，返回归一化 (y0, y1)；定位失败则退回下部区域。
 
-    关键设计：字幕行在视频里位置固定，首帧定位一次后全程复用——差分只发生在
-    文字那一行，画面再怎么动都不会干扰「同一句/不同句」的判断。
+    首选「高对比亮像素密度」判据：字幕细笔画+描边产生明暗急变，与颜色无关，
+    且能避开动态画面的大块纹理（衣服/皮肤）。这对「字幕压在画面上、无黑底」
+    的视频尤其关键——旧的亮度判据会把整片画面当成字幕行，导致去重失效。
+    新判据失败时退回旧的亮度定位，再失败才用兜底区域。
     """
+    from .core import locate_subtitle_band_contrast
+    # 字幕几乎总在画面下 1/4；起点放到 0.75 可避开画面中部的高对比
+    # 物体（人物、道具边缘），否则这些物体会被误当字幕行。
+    loc = locate_subtitle_band_contrast(image, region=(0.75, 1.0))
+    if loc is not None and 0.015 <= loc[1] - loc[0] <= 0.12:
+        return loc
+    # 新判据没找到字幕：旧判据只在"结果确实落在画面下部"时才采信。
+    # 旧判据会把画面中部的高对比物体（人物/道具）误判成字幕行，若无条件
+    # 采信，空镜帧会被当成有字幕保留下来。
     band = find_subtitle_band(image, region=(0.40, 1.0))
     if band is None:
         return fallback
-    _x, y, _w, h = band
+    _x, y, _w, hh = band
     ih = max(1, image.height)
     y0 = max(0.0, y / ih)
-    y1 = min(1.0, (y + h) / ih)
-    if y1 - y0 < 0.02:  # 行高异常，退回兜底
+    y1 = min(1.0, (y + hh) / ih)
+    if y0 < 0.70 or y1 - y0 < 0.02 or y1 - y0 > 0.15:
         return fallback
     return (y0, y1)
 

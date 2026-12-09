@@ -1985,11 +1985,12 @@ class MainWindow(QMainWindow):
         self.chk_dedup.setChecked(True)
         self.chk_dedup.setToolTip("关闭后全部截取的帧都会按顺序导入，由你手动挑选")
         f4.addRow("", self.chk_dedup)
-        self.sp_dedup = self._spin(1, 100)
-        self.sp_dedup.setValue(8)
+        self.sp_dedup = self._spin(5, 60)
+        self.sp_dedup.setValue(20)
         self.sp_dedup.setSuffix(" %")
         self.sp_dedup.setToolTip("去重开启时生效：字幕行差异 ≤ 此值视为同一句，\n"
-                                 "每句只保留最清晰的一帧。调小 = 剔得更狠")
+                                 "每句只保留最清晰的一帧。调小 = 剔得更狠\n"
+                                 "默认 20%；字幕压在动态画面上时不要低于 15%")
         f4.addRow("去重阈值", self.sp_dedup)
         self.chk_dedup.toggled.connect(self.sp_dedup.setEnabled)
         self.sp_dedup.setEnabled(self.chk_dedup.isChecked())
@@ -3328,11 +3329,16 @@ class MainWindow(QMainWindow):
                                    ("cap_sample", self.sp_sample, 220),
                                    ("cap_sens_v2", self.sp_sens, 7),
                                    ("cap_mincap", self.sp_mincap, 700),
-                                   ("cap_dedup_thr", self.sp_dedup, 8)):
+                                   ("cap_dedup_thr", self.sp_dedup, 20)):
             val = s.value(key, None)
             if val is not None:
                 try:
-                    spin.setValue(int(val))
+                    n = int(val)
+                    # 旧默认 8% 是给"整片背景掩膜"用的；改用紧字幕行掩膜后
+                    # 8% 会把同一句的不同帧判成多句（去重失效）。老配置自动上调。
+                    if key == "cap_dedup_thr" and n < 15:
+                        n = 20
+                    spin.setValue(n)
                 except (TypeError, ValueError):
                     spin.setValue(default)
         self.chk_dedup.setChecked(s.value("cap_dedup_on", True, type=bool))

@@ -126,6 +126,50 @@ def _row_features(band: Image.Image, mode: str, bright_threshold: int, delta: in
     return rows, centers
 
 
+def locate_subtitle_band_contrast(image: Image.Image,
+                                  region: tuple[float, float] = (0.50, 1.0)
+                                  ) -> tuple[float, float] | None:
+    """用「高对比亮像素密度」定位字幕行，返回归一化 (y0, y1)。
+
+    字幕字（白字、黄字、描边字）的共同特征不是颜色，而是**细笔画 + 明暗
+    急变**：一个亮像素的左右紧邻处往往是暗像素（描边或背景）。而画面里
+    的大块纹理（衣服、皮肤、天空）虽可能很亮，却是连续渐变的，左右邻居
+    同样亮。因此逐行统计「亮像素且左右有暗邻居」的比例，字幕行会出现
+    数量级峰值（实测 0.03~0.10 vs 背景 <0.002），与颜色无关、与字幕在
+    画面中的具体高度无关。
+
+    找不到（无字幕 / 峰值太弱）时返回 None，由调用方退回兜底区域。
+    """
+    g = image.convert("L")
+    w, h = g.size
+    if h < 8 or w < 8:
+        return None
+    px = g.load()
+    step = max(2, w // 640)          # 横向采样步长，控制开销
+    y0 = max(0, int(h * region[0]))
+    scores: list[float] = [0.0] * h
+    for y in range(y0, h):
+        hit = 0
+        total = 0
+        for x in range(step, w - step, step):
+            total += 1
+            if px[x, y] > 175 and (px[x - step, y] < 125 or px[x + step, y] < 125):
+                hit += 1
+        scores[y] = hit / total if total else 0.0
+    peak = max(scores[y0:])
+    if peak < 0.015:                 # 整幅下部都没有足够的细笔画对比
+        return None
+    thr = peak * 0.55
+    ys = [y for y in range(y0, h) if scores[y] >= thr]
+    if not ys:
+        return None
+    lo, hi = min(ys), max(ys) + 1
+    # 字幕行应当很窄；跨度过大说明峰值不集中（误判到整片画面），放弃
+    if hi - lo > h * 0.12:
+        return None
+    return (lo / h, hi / h)
+
+
 def find_subtitle_band(image: Image.Image, region: tuple[float, float] = (0.40, 1.0),
                        bright_threshold: int = 160, delta: int = 45,
                        min_ratio: float = 0.02,

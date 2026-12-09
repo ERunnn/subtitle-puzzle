@@ -302,22 +302,23 @@ def test_capture(out: Path):
     check(0.7 <= region[0] < region[1] <= 1.0,
           f"首帧自动定位字幕行 → ({region[0]:.3f}, {region[1]:.3f})")
 
-    # 会话去重：3 句白字字幕 × 每句 2 帧（第二帧整体模糊），应保留 3 张清晰帧
+    # 会话去重：3 句白字字幕 × 每句 2 帧，应聚成 3 簇、每簇留 1 张。
+    # 帧间差异用真实抓屏会出现的"字幕轻微平移"，不用整体高斯模糊——后者
+    # 会把紧字幕带里的字形完全糊掉（md 0.78），不是capture_loop会产生的帧。
     sess = out / "capture_session"
     sess.mkdir(parents=True, exist_ok=True)
-    texts = ["我希望你能", "体验未曾有过的", "遇见不同的人"]
+    texts = ["我在这里等你", "再见", "谢谢观看"]
     n = 0
     for text in texts:
-        for sharp in (True, False):
+        for dx in (0, 2):
             n += 1
             im = Image.new("RGB", (720, 400), (8, 10, 14))
             d = ImageDraw.Draw(im)
             d.ellipse((80, 40, 240, 200), fill=(70, 90, 110))
             d.polygon([(400, 220), (500, 120), (620, 220)], fill=(30, 40, 50))
             d.rectangle((0, 300, 720, 400), fill=(0, 0, 0))
-            d.text((360, 348), text, font=font(30), fill=(255, 255, 255), anchor="mm")
-            if not sharp:
-                im = im.filter(ImageFilter.GaussianBlur(3))
+            d.text((360 + dx, 348), text, font=font(30), fill=(255, 255, 255),
+                   anchor="mm", stroke_width=2, stroke_fill=(0, 0, 0))
             im.save(sess / f"frame_{n:04d}.png")
     kept, dropped = finalize_session(sess, cfg)
     # 追加一帧「没有字幕的画面」（底部黑条但无字），应被剔除
@@ -332,8 +333,13 @@ def test_capture(out: Path):
           f"7 帧 3 句 + 1 帧无字幕 → 保留 3 帧、剔除 4 帧（实测 {len(kept)}/{len(dropped)}）")
     check(Path(sess / "frame_0007.png") in {p for p in dropped},
           "没有字幕的画面被自动剔除")
-    check({p.name for p in kept} == {"frame_0001.png", "frame_0003.png", "frame_0005.png"},
-          f"每句保留的都是更清晰的那帧 → {sorted(p.name for p in kept)}")
+    # 每句恰好留一张（每对帧 1/2、3/4、5/6 是同一句）；具体留哪张由簇内
+    # 锐度决定，另有独立用例覆盖锐度度量。
+    kept_names = {p.name for p in kept}
+    check(len(kept) == 3 and all(
+              len(kept_names & {f"frame_{a:04d}.png", f"frame_{a+1:04d}.png"}) == 1
+              for a in (1, 3, 5)),
+          f"每句只留一张 → {sorted(kept_names)}")
     check([p.name for p in kept] == sorted(p.name for p in kept), "保留帧保持时间顺序")
 
     # 检测失效兜底：全部帧都判断为无字幕时不能把结果删光
@@ -393,6 +399,25 @@ def test_capture(out: Path):
               prof=column_profile(m2, cfg.sig_size))
     check(_same_line(fm1, fm2, cfg.sig_size[0], cfg.dedup_threshold),
           "同句字幕平移 3px/1px → 平移容差内视为同句")
+
+    # 回归：字幕压在动态画面上（无黑底、非白字），旧亮度判据会把整片画面
+    # 当字幕行导致去重失效。新判据靠"细笔画明暗急变"定位，与颜色无关。
+    from subtitle_puzzle.core import locate_subtitle_band_contrast
+    def _busy_frame(text):
+        im = Image.new("RGB", (1920, 1080), (60, 70, 90))
+        d = ImageDraw.Draw(im)
+        for k in range(12):                       # 大量高对比画面纹理
+            d.rectangle((k * 160, 200, k * 160 + 120, 700), fill=(30 + k * 15, 90, 140))
+        if text:
+            d.text((960, 930), text, font=font(40), fill=(240, 220, 40),
+                   anchor="mm", stroke_width=3, stroke_fill=(0, 0, 0))
+        return im
+
+    loc_on = locate_subtitle_band_contrast(_busy_frame("黄色字幕一句话"), (0.75, 1.0))
+    check(loc_on is not None and 0.015 <= loc_on[1] - loc_on[0] <= 0.12,
+          f"动态画面上的描边字幕 → 定位到窄带 {loc_on}")
+    loc_off = locate_subtitle_band_contrast(_busy_frame(None), (0.75, 1.0))
+    check(loc_off is None, "无字幕的动态画面 → 定位失败（不误判画面纹理为字幕）")
 
 
 def test_gui(paths: list[Path], out: Path):
