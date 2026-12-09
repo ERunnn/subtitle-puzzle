@@ -775,9 +775,14 @@ class HistoryPanel(QWidget):
         # 仍会顶到视口上沿（实测图标顶边 y=17 = 视口顶边，零余量）。
         holder = QWidget()
         hl = QVBoxLayout(holder)
-        hl.setContentsMargins(20, 18, 20, 8)
+        hl.setContentsMargins(20, 22, 20, 8)
         hl.setSpacing(0)
         self.list = QListWidget()
+        # 去掉 QListWidget 自带的 1px 边框和底色方块：它会在卡片上方画出
+        # 一条框中线 + 一块比面板略深的矩形，看起来就像"卡片被外框压住"。
+        self.list.setFrameShape(QFrame.Shape.NoFrame)
+        self.list.setStyleSheet("QListWidget { background: transparent; }")
+        self.list.viewport().setAutoFillBackground(False)
         self.list.setViewMode(QListWidget.ViewMode.IconMode)
         # 行优先网格：LeftToRight + wrapping（TopToBottom 是列优先，会竖着排一列）
         self.list.setFlow(QListWidget.Flow.LeftToRight)
